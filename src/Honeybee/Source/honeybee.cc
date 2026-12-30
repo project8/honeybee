@@ -15,6 +15,7 @@
 #include "system_config.hh"
 #include "psql_calibration_accessor.hh"
 #include "calibration_factory.hh"
+#include "calibration_coordinator.hh"
 
 using namespace std;
 using namespace honeybee;
@@ -248,21 +249,17 @@ series_bundle honeybee_app::read(const vector<string>& a_sensor_list, double a_f
     hINFO("[Test][Read] Range " << a_from << " to " << a_to);
     datetime start = datetime::now();
     
-    vector<series> t_series_list;
-    try {
-        string t_default_column = f_value_column_default;
-        if (t_default_column.empty()) {
-            t_default_column = "value_raw";
-        }
-        t_series_list = f_data_source->read(
-            t_sensor_number_list, t_default_column, a_from, a_to,
-            a_resampling_interval, a_reducer
-        );
+    string t_default_column = f_value_column_default;
+    if (t_default_column.empty()) {
+        t_default_column = "value_raw";
     }
-    catch (exception& e) {
-        hERROR("Error reading data: " << e.what());
-        return series_bundle();
-    }
+    calibration_coordinator t_coordinator(*f_sensor_table, *f_data_source);
+    auto t_changes = t_coordinator.find_changes(t_sensor_number_list, a_from, a_to);
+    auto t_windows = t_coordinator.plan_windows(a_from, a_to, t_changes);
+    auto t_results = t_coordinator.read_windows(
+        t_sensor_number_list, t_default_column, t_windows, a_resampling_interval, a_reducer
+    );
+    auto t_series_list = t_coordinator.merge_windows(t_results, a_from, a_to);
     
     datetime stop = datetime::now();
     hINFO("done. (" << (stop-start) << " s)");

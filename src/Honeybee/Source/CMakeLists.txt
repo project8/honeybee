@@ -1,6 +1,7 @@
 add_library(HoneybeeLib STATIC
   honeybee.cc
   calibration.cc
+  calibration_coordinator.cc
   calibration_history.cc
   calibration_factory.cc
   db_calibration.cc
@@ -21,6 +22,7 @@ add_library(HoneybeeLib STATIC
 set(MyPublicHeaders
   honeybee.hh
   calibration.hh
+  calibration_coordinator.hh
   calibration_history.hh
   calibration_factory.hh
   calibration_accessor.hh

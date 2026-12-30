@@ -163,10 +163,6 @@ void error_logger::stage(const string& a_stage, const string& a_message)
 // $$ needs to add the edge case for when there is only one
 void error_logger::create_summary(ostream& a_os) const
 {
-    if (! should_print(e_log_level_warn)) {
-        return;
-    }
-
     if ((f_message_mode != e_message_first_with_count) && (f_message_mode != e_message_summary)) {
         return;
     }

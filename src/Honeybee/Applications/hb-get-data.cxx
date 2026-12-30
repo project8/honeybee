@@ -153,10 +153,18 @@ int main(int argc, char** argv)
         t_honeybee_app.add_variable(variable.first, variable.second);
     }
     
-    auto t_series_bundle = t_honeybee_app.read(
-        t_sensor_names, hb::datetime(t_from), hb::datetime(t_to),
-        t_resampling_interval, t_resampling_reducer
-    );
+    hb::series_bundle t_series_bundle;
+    try {
+        t_series_bundle = t_honeybee_app.read(
+            t_sensor_names, hb::datetime(t_from), hb::datetime(t_to),
+            t_resampling_interval, t_resampling_reducer
+        );
+    }
+    catch (const std::exception& e) {
+        t_logger.error("hb-get-data", "read_error", std::string("Error reading data: ") + e.what());
+        t_logger.create_summary();
+        return 1;
+    }
 
     
     //// Reducing (if necessary)  ////
