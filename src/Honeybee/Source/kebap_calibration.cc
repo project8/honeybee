@@ -140,6 +140,10 @@ kebap_calibration::kebap_calibration(const sensor& a_sensor, const sensor_table&
 
 void kebap_calibration::prepare_expression(const string& a_lambda)
 {
+    f_input = 0;
+    f_evaluator.reset();
+    f_is_identity = false;
+
     auto t_strip = [](const string& a_text)->string {
         string::size_type t_begin = 0, t_length = a_text.size();
         while (t_begin < t_length && a_text[t_begin] == ' ') {
@@ -167,8 +171,8 @@ void kebap_calibration::prepare_expression(const string& a_lambda)
     // find the input in the sensor_table using the name, resolve the heirachy if its in that structure
     name_chain t_input_name_chain = name_chain(f_variable_name, "./-_");
     auto t_candidates = f_sensor_table->find_like(t_input_name_chain);
-    if (t_candidates.size() != 1) {
-        throw runtime_error("unable to resolve calibration input: " + f_variable_name);
+    if (f_variable_name.empty() || t_candidates.size() != 1) {
+        throw domain_error("unable to resolve calibration input: " + f_variable_name);
     }
     f_input = t_candidates.front();
 

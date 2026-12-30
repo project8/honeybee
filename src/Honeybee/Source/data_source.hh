@@ -12,6 +12,7 @@
 #include <vector>
 #include <memory>
 #include <map>
+#include <set>
 #include "utils.hh"
 #include "series.hh"
 #include "sensor_table.hh"
@@ -41,7 +42,8 @@ namespace honeybee {
         virtual void fetch_single(series& a_series, int a_sensor, double a_from, double a_to, double a_resampling_interval, const std::string& a_reducer, const std::string& value_column) = 0;
       protected:
         int find_input(int);
-        void prepare_calibrations(double query_from, double query_to);
+        void prepare_calibrations(const vector<int>& a_sensor_list, double query_from, double query_to,
+                                  set<int>& a_invalid_sensors);
         void apply_calibration(int a_sensor, series& a_series);
       protected:
         map<int, shared_ptr<calibration>> f_calibration_table;

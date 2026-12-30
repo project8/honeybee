@@ -47,12 +47,14 @@ void data_source::bind(sensor_table& a_sensor_table)
 
 vector<series> data_source::read(const vector<int>& a_sensor_list, const std::string& value_column, double a_from, double a_to, double a_resampling_interval, const std::string& a_reducer)
 {
-    prepare_calibrations(a_from, a_to);
+    set<int> t_invalid_sensors;
+    prepare_calibrations(a_sensor_list, a_from, a_to, t_invalid_sensors);
     
     // Find the base (input) sensors for each requested sensor, resolve dependencies
     vector<int> t_input_sensor_list;
     for (unsigned i = 0; i < a_sensor_list.size(); i++) {
-        t_input_sensor_list.emplace_back(find_input(a_sensor_list[i]));
+        t_input_sensor_list.emplace_back(t_invalid_sensors.count(a_sensor_list[i])
+                                         ? 0 : find_input(a_sensor_list[i]));
     }
 
     // Fetch data from base sensors
@@ -60,19 +62,57 @@ vector<series> data_source::read(const vector<int>& a_sensor_list, const std::st
     
     // Apply calibrations for each requested sensor
     for (unsigned i = 0; i < a_sensor_list.size(); i++) {
-        apply_calibration(a_sensor_list[i], t_series_list[i]);
+        if (t_invalid_sensors.count(a_sensor_list[i])) {
+            t_series_list[i].clear();
+        }
+        else {
+            apply_calibration(a_sensor_list[i], t_series_list[i]);
+        }
     }
 
     return t_series_list;
 }
 
-void data_source::prepare_calibrations(double query_from, double query_to)
+void data_source::prepare_calibrations(const vector<int>& a_sensor_list, double query_from, double query_to,
+                                       set<int>& a_invalid_sensors)
 {
     //Test: verify the read range is passed to attached calibrations.
     hINFO("\n\n\n\n========== TEST: CALIBRATION PREPARATION ==========");
     hINFO("[Test][Preparation] Range " << query_from << " to " << query_to);
-    for (const auto& t_entry: f_calibration_table) {
-        t_entry.second->prepare(query_from, query_to);
+    set<int> t_prepared;
+    for (int t_requested_sensor: a_sensor_list) {
+        int t_sensor = t_requested_sensor;
+        set<int> t_chain;
+        while (true) {
+            auto t_entry = f_calibration_table.find(t_sensor);
+            if (t_entry == f_calibration_table.end() || t_prepared.count(t_sensor)) {
+                break;
+            }
+            if (!t_chain.insert(t_sensor).second) {
+                throw runtime_error("circular calibration input for sensor " + to_string(t_sensor));
+            }
+            try {
+                t_entry->second->prepare(query_from, query_to);
+            }
+            catch (const domain_error& e) { // failure with prep_cal->prep_exp, invalid input
+                error_logger::instance().error(
+                    "data_source", "invalid_calibration_input",
+                    "sensor " + to_string(t_requested_sensor) + ": " + e.what());
+                a_invalid_sensors.insert(t_requested_sensor);
+                break;
+            }
+            if (!t_entry->second->get_input_sensor()) {
+                error_logger::instance().error(
+                    "data_source", "invalid_calibration_input",
+                    "sensor " + to_string(t_requested_sensor) + ": unable to resolve calibration input");
+                a_invalid_sensors.insert(t_requested_sensor);
+                break;
+            }
+            t_sensor = t_entry->second->get_input_sensor();
+        }
+        if (!a_invalid_sensors.count(t_requested_sensor)) {
+            t_prepared.insert(t_chain.begin(), t_chain.end());
+        }
     }
 }
 
