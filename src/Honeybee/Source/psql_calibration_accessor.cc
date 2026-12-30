@@ -3,6 +3,8 @@
 #include <stdexcept>
 #include <sstream>
 #include <algorithm>
+#include <cmath>
+#include <regex>
 #include "error_logger.hh"
 
 using namespace std;
@@ -60,6 +62,56 @@ psql_calibration_accessor::psql_calibration_accessor(string connection_uri, stri
 
 
 
+// Fetch overlapping records and preserve null lambdas for history resolution.
+vector<calibration_record> psql_calibration_accessor::get_history(
+    const string& entity_key, double query_from, double query_to)
+{
+    if (entity_key.empty() || !isfinite(query_from) || !isfinite(query_to) || query_from >= query_to) {
+        throw invalid_argument("calibration history: invalid entity key or requested range");
+    }
+    if (!regex_match(f_table_name, regex("[a-zA-Z_][a-zA-Z0-9_]*"))) {
+        throw invalid_argument("calibration history: invalid table name");
+    }
+
+    string t_sql = (string("")
+        + "SELECT input_source, additional_input_sources, lambda, "
+        + "extract(epoch from valid_from), extract(epoch from valid_to), "
+        + "extract(epoch from change_made), extract(epoch from entry_made), event_id "
+        + "FROM " + f_table_name + " WHERE entity_key = $1 "
+        + "AND ((valid_from < to_timestamp($3::double precision) "
+        + "AND valid_to > to_timestamp($2::double precision)) "
+        + "OR valid_from IS NULL OR valid_to IS NULL OR valid_from > valid_to)"
+    );
+
+    vector<calibration_record> t_records;
+    auto t_handler = [&](int a_row, int a_col, const char* a_value) {
+        if (a_col == 0) {
+            t_records.emplace_back();
+            t_records.back().entity_key = entity_key;
+        }
+        auto& t_record = t_records.at(a_row);
+        if (a_col >= 3 && !a_value) {
+            throw runtime_error("calibration history: missing required field for " + entity_key);
+        }
+        switch (a_col) {
+            case 0: t_record.input_source = a_value ? a_value : ""; break;
+            case 1: t_record.additional_input_sources = a_value ? a_value : ""; break;
+            case 2:
+                t_record.has_lambda = a_value != nullptr;
+                t_record.lambda = a_value ? a_value : "";
+                break;
+            case 3: t_record.valid_from = stod(a_value); break;
+            case 4: t_record.valid_to = stod(a_value); break;
+            case 5: t_record.change_made = stod(a_value); break;
+            case 6: t_record.entry_made = stod(a_value); break;
+            case 7: t_record.event_id = stoll(a_value); break;
+        }
+    };
+
+    f_pgsql.query_params(t_sql, {entity_key, to_string(query_from), to_string(query_to)}, t_handler);
+    return t_records;
+}
+
 string psql_calibration_accessor::build_sql(const string& entity_key, double query_from, double query_to) const
 {
     string t_sql = (string("")
@@ -67,8 +119,8 @@ string psql_calibration_accessor::build_sql(const string& entity_key, double que
         + "FROM " + f_table_name + " "
         + "WHERE entity_key = '" + entity_key + "' "
         + "AND to_timestamp(" + to_string(query_from) + ") >= valid_from "
-        + "AND to_timestamp(" + to_string(query_from) + ") <= valid_to "
-        + "ORDER BY change_made desc, entry_made desc limit 1"
+        + "AND to_timestamp(" + to_string(query_from) + ") < valid_to "
+        + "ORDER BY change_made desc, entry_made desc, event_id desc limit 1"
     );
     return t_sql;
 }
@@ -77,15 +129,15 @@ string psql_calibration_accessor::get_lambda(const string& entity_key, double qu
 {
     auto& t_logger = error_logger::instance();
     hINFO("\n\n\n\n========== TEST: CALIBRATION ACCESSOR ==========");
-    
+
     string t_input_source;
     string t_additional_input_sources;
     string t_lambda_template;
     string t_sql = build_sql(entity_key, query_from, query_to);
-    
+
     hINFO("CALIBRATION SQL: ");
     hINFO("    " << t_sql);
-    
+
     int t_result = f_pgsql.query(t_sql, [&](int a_row, int a_col, const char* a_value) {
         if (a_row == 0) {
             if (a_col == 0 && a_value != nullptr) {
@@ -99,14 +151,14 @@ string psql_calibration_accessor::get_lambda(const string& entity_key, double qu
             }
         }
     });
-    
+
     if (t_result < 0) {
-        string t_message = string("psql_calibration_accessor: query failed for entity_key: ") 
+        string t_message = string("psql_calibration_accessor: query failed for entity_key: ")
                                     + entity_key + " SQL: " + t_sql;
         t_logger.error("calibration_accessor", "db_query_error", t_message);
         throw runtime_error(t_message);
     }
-    
+
     if (t_lambda_template.empty()) {
         string t_message = string("psql_calibration_accessor: no calibration found for entity_key: ")
                                      + entity_key;

@@ -18,6 +18,8 @@ namespace honeybee {
 
             string get_lambda( const string& entity_key, double query_from, double query_to) 
                                 override;
+            vector<calibration_record> get_history(const string& entity_key,
+                                                   double query_from, double query_to) override;
         private:
             string build_sql(const string& entity_key, double query_from, double query_to) const;
             pgsql f_pgsql;

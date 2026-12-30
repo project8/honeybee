@@ -35,4 +35,13 @@ std::string db_calibration::get_lambda(double query_from, double query_to)
     return f_cal_accessor->get_lambda(f_entity_key, query_from, query_to);
 }
 
+std::vector<calibration_record> db_calibration::get_history(double query_from, double query_to)
+{
+    if (!f_cal_accessor) {
+        throw std::runtime_error("db_calibration: calibration accessor is null");
+    }
+
+    return f_cal_accessor->get_history(f_entity_key, query_from, query_to);
+}
+
 } // namespace honeybee

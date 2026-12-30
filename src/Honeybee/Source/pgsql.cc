@@ -11,6 +11,7 @@
 #include <iostream>
 #include <string>
 #include <functional>
+#include <memory>
 #include <libpq-fe.h>
 
 using namespace std;
@@ -30,6 +31,20 @@ void pgsql::set_db(string a_uri)
 
 int pgsql::query(const string& a_sql, handler a_handler, bool a_header_enabled)
 {
+    return query_impl(a_sql, {}, a_handler, a_header_enabled, false);
+}
+
+// Execute a parameterized query, passing SQL null values to the handler as nullptr.
+int pgsql::query_params(const string& a_sql, const vector<string>& a_params,
+                        handler a_handler, bool a_header_enabled)
+{
+    return query_impl(a_sql, a_params, a_handler, a_header_enabled, true);
+}
+
+// Share connection and result handling between regular and parameterized queries.
+int pgsql::query_impl(const string& a_sql, const vector<string>& a_params,
+                      handler a_handler, bool a_header_enabled, bool a_nulls_enabled)
+{
     if (! f_connection) {
         if (f_uri.substr(0, 13) != "postgresql://") {
             f_uri = "postgresql://" + f_uri;
@@ -43,9 +58,20 @@ int pgsql::query(const string& a_sql, handler a_handler, bool a_header_enabled)
         hINFO("    DB connected.");
     }
     
-    auto* resp = PQexec(f_connection, a_sql.c_str());
+    vector<const char*> t_params;
+    for (const auto& t_param: a_params) {
+        t_params.push_back(t_param.c_str());
+    }
+    auto* t_response = a_nulls_enabled
+        ? PQexecParams(f_connection, a_sql.c_str(), static_cast<int>(t_params.size()),
+                       nullptr, t_params.data(), nullptr, nullptr, 0)
+        : PQexec(f_connection, a_sql.c_str());
+    std::unique_ptr<PGresult, decltype(&PQclear)> t_result(t_response, &PQclear);
+    auto* resp = t_result.get();
+    if (!resp) {
+        throw std::runtime_error(string("SQL: ") + PQerrorMessage(f_connection));
+    }
     if (PQresultStatus(resp) != PGRES_TUPLES_OK) {
-        PQclear(resp);
         throw std::runtime_error(string("SQL: ") + PQerrorMessage(f_connection));
     }
     
@@ -58,11 +84,10 @@ int pgsql::query(const string& a_sql, handler a_handler, bool a_header_enabled)
     }
     for (int row = 0; row < n; row++) {
         for (int col = 0; col < m; col++) {
-            a_handler(row, col, PQgetvalue(resp, row , col));
+            a_handler(row, col, a_nulls_enabled && PQgetisnull(resp, row, col)
+                ? nullptr : PQgetvalue(resp, row, col));
         }
     }
-    
-    PQclear(resp);
     
     return n;
 }

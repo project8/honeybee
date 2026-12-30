@@ -30,6 +30,8 @@ namespace honeybee {
                      std::string t_entity_key);
                 void prepare(double query_from, double query_to) override;
       std::string get_lambda(double query_from, double query_to);
+      const std::string& get_entity_key() const { return f_entity_key; }
+      std::vector<calibration_record> get_history(double query_from, double query_to);
 
   private:
     std::shared_ptr<calibration_accessor> f_cal_accessor;
