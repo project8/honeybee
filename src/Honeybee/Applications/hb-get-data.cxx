@@ -5,6 +5,7 @@
 #include <vector>
 #include <map>
 #include <iostream>
+#include <iomanip>
 #include <tabree/KArgumentList.h>
 #include "honeybee.hh"
 #include "error_logger.hh"
@@ -229,7 +230,28 @@ int main(int argc, char** argv)
     }
 
     
-    //// Outputs ////
+    //// cli Outputs organization ////
+
+    auto print_table = [](const hb::data_frame& a_frame) {
+        const auto& t_columns = a_frame.column_names();
+        std::cout << "| time";
+        for (const auto& t_column: t_columns) {
+            std::cout << " | " << t_column;
+        }
+        std::cout << " |\n|---";
+        for (unsigned i = 0; i < t_columns.size(); i++) {
+            std::cout << "|---";
+        }
+        std::cout << "|\n";
+
+        for (unsigned t_row = 0; t_row < a_frame.number_of_rows(); t_row++) {
+            std::cout << "| " << std::fixed << std::setprecision(3) << a_frame.t()[t_row];
+            for (unsigned t_column = 0; t_column < t_columns.size(); t_column++) {
+                std::cout << " | " << a_frame.rows()[t_row][t_column];
+            }
+            std::cout << " |\n";
+        }
+    };
 
     // output series in JSON //
     if (t_output_series) {
@@ -249,9 +271,9 @@ int main(int argc, char** argv)
         std::cout << std::endl << "}" << std::endl;
     }
 
-    // output dataframe in CSV //
+    // output dataframe as a readable table //
     else if (t_resampling_enabled) {
-        std::cout << t_data_frame.to_csv();
+        print_table(t_data_frame);
     }
     
     // output single time-series in CSV //

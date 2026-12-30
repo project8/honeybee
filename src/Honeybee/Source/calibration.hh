@@ -26,6 +26,8 @@ namespace honeybee {
         
         int get_input_sensor() const { return f_input; }
         string get_description() const { return f_description; }
+
+        virtual void prepare(double query_from, double query_to) {}
         
         virtual double operator()(double x) = 0;
         virtual string get_error_context() const = 0;

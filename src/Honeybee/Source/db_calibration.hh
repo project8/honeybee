@@ -28,6 +28,7 @@ namespace honeybee {
                      int t_line_number,
                      std::shared_ptr<calibration_accessor> t_accessor,
                      std::string t_entity_key);
+                void prepare(double query_from, double query_to) override;
       std::string get_lambda(double query_from, double query_to);
 
   private:

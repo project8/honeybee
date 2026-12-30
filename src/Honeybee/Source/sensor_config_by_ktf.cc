@@ -14,6 +14,8 @@
 #include "sensor_table.hh"
 #include "utils.hh"
 #include "error_logger.hh"
+#include "db_calibration.hh"
+#include "kebap_calibration.hh"
 #include "psql_calibration_accessor.hh"
 
 using namespace std;
@@ -37,6 +39,8 @@ void sensor_config_by_ktf::set_variables(const sensor_config_by_ktf::variables& 
 void sensor_config_by_ktf::load(sensor_table& a_table, const string& a_filename)
 {
     f_ktf_path = a_filename;
+    hINFO("\n\n\n\n========== TEST: KTF AND CALIBRATION OBJECTS ==========");
+    hINFO("\n---------- KTF LOAD ----------\n");
     hINFO("Loading KTF file: " << a_filename);
     
     // Read KTF file
@@ -50,6 +54,7 @@ void sensor_config_by_ktf::load(sensor_table& a_table, const string& a_filename)
     }
 
     // Extract and compile scripts
+    hINFO("\n---------- KEBAP SCRIPT SETUP ----------\n");
     string t_scripts = extract_scripts();
     if (!t_scripts.empty()) {
         hINFO("Extracted Kebap scripts (" << t_scripts.length() << " bytes)");
@@ -79,9 +84,10 @@ void sensor_config_by_ktf::load(sensor_table& a_table, const string& a_filename)
     f_calibration_factory->set_ktf_context(f_standard_parser, f_ktf_path);
     
     // Recursively load and configure sensors from hierarchical KTF structure
+    hINFO("\n---------- SENSOR AND CALIBRATION CONSTRUCTION ----------\n");
     load_context t_context;
     load_layer(a_table, t_tree["sensor_table"], t_context);
-    hINFO("Completed loading ktf file");
+    hINFO("\n\n\nCompleted loading ktf file");
 }
 
 string sensor_config_by_ktf::extract_scripts()
@@ -133,7 +139,7 @@ calibration_config sensor_config_by_ktf::extract_calibration_config(const tabree
         return t_config;
     }
     
-    if (!a_node["db_calibration"].IsVoid()) {
+    if (!a_node["db_calibration"].IsEmpty()) {
         t_config.type = "db_calibration";
         t_config.params["entity_key"] = a_node["db_calibration"]["entity_key"].As<string>();
         return t_config;
@@ -242,6 +248,9 @@ void sensor_config_by_ktf::add_sensor(sensor_table& a_table,
     
     try {
         auto t_config = extract_calibration_config(a_node);
+        if (t_config.type == "default_calibration") {
+            t_sensor.set_calibration(t_config.params.at("value"));
+        }
         
         if (!t_config.type.empty() && f_calibration_factory) {
             auto t_calib = f_calibration_factory->create_calibration(
@@ -253,14 +262,17 @@ void sensor_config_by_ktf::add_sensor(sensor_table& a_table,
             
             if (t_calib) {
                 t_sensor.set_calibration_object(t_calib);
-                hINFO("Attached calibration object to " << t_name_chain.front());
+                string t_calibration_type = "calibration";
+                if (dynamic_cast<db_calibration*>(t_calib.get())) {
+                    t_calibration_type = "db_calibration";
+                }
+                else if (dynamic_cast<kebap_calibration*>(t_calib.get())) {
+                    t_calibration_type = "kebap_calibration";
+                }
+                    //Test: verify calibration object type and attachment.
+                hINFO("    " << t_sensor.get_name().join(".")
+                        << " -> " << t_calibration_type << " (attached)");
             }
-            else {
-                hINFO("No calibration created for sensor: " << t_name_chain.front());
-            }
-        }
-        else {
-            hINFO("No calibration for sensor: " << t_name_chain.front());
         }
     }
     catch (exception& e) {

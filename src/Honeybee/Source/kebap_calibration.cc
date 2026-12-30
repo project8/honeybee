@@ -37,7 +37,7 @@ static string normalize_line_numbers(const string& error_msg)
 
 kebap_calibration::kebap_calibration(const sensor& a_sensor, const sensor_table& a_sensor_table,
                                      kebap::KPParser* a_parser, const string& a_ktf_path, int a_line_number)
-    : f_ktf_path(a_ktf_path), f_line_number(a_line_number)
+    : f_parser(a_parser), f_sensor_table(&a_sensor_table), f_ktf_path(a_ktf_path), f_line_number(a_line_number)
 {
     auto strip = [](const string& a_text)->string {
         string::size_type t_begin = 0, t_length = a_text.size();
@@ -135,6 +135,64 @@ kebap_calibration::kebap_calibration(const sensor& a_sensor, const sensor_table&
         cerr << endl;
         cerr << "(ISSUE) " << error_msg << endl;
         f_evaluator = 0;
+    }
+}
+
+void kebap_calibration::prepare_expression(const string& a_lambda)
+{
+    auto t_strip = [](const string& a_text)->string {
+        string::size_type t_begin = 0, t_length = a_text.size();
+        while (t_begin < t_length && a_text[t_begin] == ' ') {
+            t_begin++;
+        }
+        while (t_length > t_begin && a_text[t_length-1] == ' ') {
+            t_length--;
+        }
+        return a_text.substr(t_begin, t_length);
+    };
+
+    auto t_colon = a_lambda.find_first_of(':');
+    if (t_colon == string::npos) {
+        throw runtime_error("invalid calibration lambda: missing colon");
+    }
+
+    f_description = t_strip(a_lambda);
+    f_variable_name = t_strip(f_description.substr(0, t_colon));
+    string t_exp_text = t_strip(f_description.substr(t_colon + 1));
+    if (f_variable_name.find(',') != string::npos) {
+        throw runtime_error("Need to update the evaluator to accept multiple inputs before this");
+    }
+
+    f_expression_text = t_exp_text;
+    // find the input in the sensor_table using the name, resolve the heirachy if its in that structure
+    name_chain t_input_name_chain = name_chain(f_variable_name, "./-_");
+    auto t_candidates = f_sensor_table->find_like(t_input_name_chain);
+    if (t_candidates.size() != 1) {
+        throw runtime_error("unable to resolve calibration input: " + f_variable_name);
+    }
+    f_input = t_candidates.front();
+
+    // replace the variable in the expression with "x"
+    string t_pattern = regex_replace(f_variable_name, regex("\\."), "\\.");
+    t_exp_text = regex_replace(t_exp_text,
+        regex("(^|[^a-zA-Z_])(" + t_pattern + ")($|[^a-zA-Z0-9_])"), "$1x$3");
+
+    // Compile exp
+    try {
+        kebap::KPExpressionParser* t_expr_parser = f_parser->GetExpressionParser();
+        istringstream expr_stream(t_exp_text);
+
+        kebap::KPTokenizer t_tokenizer(expr_stream, f_parser->GetTokenTable());
+        kebap::KPExpression* t_expression = t_expr_parser->Parse(&t_tokenizer, f_parser->GetSymbolTable());
+        kebap::KPSymbolTable* t_symbol_table = f_parser->GetSymbolTable();
+
+        f_evaluator = make_shared<evaluator>(t_expression, t_symbol_table);
+
+        // catch early errors
+        (*f_evaluator)(0);
+    }
+    catch (exception& e) {
+        throw runtime_error(get_error_context() + " - " + e.what());
     }
 }
 

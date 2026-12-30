@@ -53,10 +53,9 @@ static string build_lambda(const string& t_lambda_template,
     return actual_params + ": " + function_expr;
 }
 
-psql_calibration_accessor::psql_calibration_accessor(string connection_string)
-    : f_pgsql(std::move(connection_string))
+psql_calibration_accessor::psql_calibration_accessor(string connection_uri, string table_name)
+    : f_pgsql(std::move(connection_uri)), f_table_name(std::move(table_name))
 {
-    f_table_name = parse_table_name(connection_string);
 }
 
 
@@ -65,10 +64,10 @@ string psql_calibration_accessor::build_sql(const string& entity_key, double que
 {
     string t_sql = (string("")
         + "SELECT input_source, additional_input_sources, lambda "
-        + "FROM " + table_name + " "
+        + "FROM " + f_table_name + " "
         + "WHERE entity_key = '" + entity_key + "' "
-        + "AND " + to_string(query_from) + " >= valid_from "
-        + "AND " + to_string(query_from) + " <= valid_to "
+        + "AND to_timestamp(" + to_string(query_from) + ") >= valid_from "
+        + "AND to_timestamp(" + to_string(query_from) + ") <= valid_to "
         + "ORDER BY change_made desc, entry_made desc limit 1"
     );
     return t_sql;
@@ -77,6 +76,7 @@ string psql_calibration_accessor::build_sql(const string& entity_key, double que
 string psql_calibration_accessor::get_lambda(const string& entity_key, double query_from, double query_to)
 {
     auto& t_logger = error_logger::instance();
+    hINFO("\n\n\n\n========== TEST: CALIBRATION ACCESSOR ==========");
     
     string t_input_source;
     string t_additional_input_sources;
@@ -130,8 +130,14 @@ string psql_calibration_accessor::get_lambda(const string& entity_key, double qu
         }
     }
     
+    //post test move back to 
+    // return build_lambda(t_lambda_template, t_actuals);
+    
     // Reconstruct lambda with actual sensor names
-    return build_lambda(t_lambda_template, t_actuals);
+    string t_lambda = build_lambda(t_lambda_template, t_actuals);
+    //Test: verify the DB row and reconstructed lambda returned to calibration.
+    hINFO("[Test][Accessor] Calibration lambda for " << entity_key << ": " << t_lambda);
+    return t_lambda;
 }
 
 }  // namespace honeybee

@@ -19,6 +19,13 @@ db_calibration::db_calibration(const sensor& t_sensor,
 {
 }
 
+void db_calibration::prepare(double query_from, double query_to)
+{
+    prepare_expression(get_lambda(query_from, query_to));
+    //Test: verify the DB lambda was prepared for the requested range.
+    hINFO("[Test][Preparation] DB calibration prepared: " << f_entity_key);
+}
+
 std::string db_calibration::get_lambda(double query_from, double query_to)
 {
     if (!f_cal_accessor) {

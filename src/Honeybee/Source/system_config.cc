@@ -15,11 +15,14 @@ namespace honeybee {
 system_config::system_config(const tabree::KTree& a_config)
     : f_config(a_config)
 {
+    hINFO("\n\n\n\n========== TEST: SYSTEM CONFIG ==========");
     string t_calibration_uri = f_config["calibration_source"]["uri"].Or("");
     if (!t_calibration_uri.empty()) {
         auto t_parts = parse_uri(sanitize(t_calibration_uri), "calibration_projection");
         f_calibration_uri = t_parts.connection_uri;
         f_CS_table_name = t_parts.table_name;
+        //Test: verify resolved calibration connection and table
+        hINFO("[Test][System Config] Calibration DB: " << f_calibration_uri << " table: " << f_CS_table_name);
     }
 
     string t_data_source_uri = f_config["data_source"]["dripline_psql"]["uri"].Or("");
@@ -27,6 +30,8 @@ system_config::system_config(const tabree::KTree& a_config)
         auto t_parts = parse_uri(sanitize(t_data_source_uri), "numeric_data");
         f_data_source_uri = t_parts.connection_uri;
         f_DS_table_name = t_parts.table_name;
+        //Test: verify resolved data-source connection and table
+        hINFO("[Test][System Config] Data-source DB: " << f_data_source_uri << " table: " << f_DS_table_name);
     }
 }
 

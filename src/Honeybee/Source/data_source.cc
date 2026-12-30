@@ -29,19 +29,17 @@ void data_source::bind(sensor_table& a_sensor_table)
     hINFO("Calibration Chain (from sensor attached objects):");
     for (int t_sensor_number: a_sensor_table.find_like({{}})) {
         auto& t_sensor = a_sensor_table[t_sensor_number];
-        if (t_sensor.get_calibration().empty()) {
+        auto t_calib_obj = t_sensor.get_calibration_object();
+        if (!t_calib_obj) {
             continue;
         }
         hINFO(
               "    " << t_sensor.get_name().join(".") << " : "
-              << t_sensor.get_calibration()
+              << t_calib_obj->get_description()
         );
         
         // Store calibration object in f_calibration_table for orchestration
-        auto t_calib_obj = t_sensor.get_calibration_object();
-        if (t_calib_obj) {
-            f_calibration_table[t_sensor_number] = t_calib_obj;
-        }
+        f_calibration_table[t_sensor_number] = t_calib_obj;
     }
     
     this->bind_inputs(a_sensor_table);
@@ -49,7 +47,7 @@ void data_source::bind(sensor_table& a_sensor_table)
 
 vector<series> data_source::read(const vector<int>& a_sensor_list, const std::string& value_column, double a_from, double a_to, double a_resampling_interval, const std::string& a_reducer)
 {
-
+    prepare_calibrations(a_from, a_to);
     
     // Find the base (input) sensors for each requested sensor, resolve dependencies
     vector<int> t_input_sensor_list;
@@ -66,6 +64,16 @@ vector<series> data_source::read(const vector<int>& a_sensor_list, const std::st
     }
 
     return t_series_list;
+}
+
+void data_source::prepare_calibrations(double query_from, double query_to)
+{
+    //Test: verify the read range is passed to attached calibrations.
+    hINFO("\n\n\n\n========== TEST: CALIBRATION PREPARATION ==========");
+    hINFO("[Test][Preparation] Range " << query_from << " to " << query_to);
+    for (const auto& t_entry: f_calibration_table) {
+        t_entry.second->prepare(query_from, query_to);
+    }
 }
 
 
@@ -97,9 +105,15 @@ void data_source::apply_calibration(int a_sensor, series& a_series)
     
     // Then apply this sensor's calibration to all values
     try {
+        hINFO("\n\n\n\n========== TEST: CALIBRATION APPLICATION ==========");
+        //Test: verify the compiled lambda immediately before application.
+        hINFO("[Test][Application] Lambda: " << t_calib->get_description());
+        
         for (auto& xk: a_series.x()) {
             xk = t_calib->operator()(xk);
         }
+        //Test: verify the calibration chain was applied to the fetched series.
+        hINFO("[Test][Application] Applied to sensor " << a_sensor);
     }
     catch (exception& e) {
         string t_message = string("Sensor ID ") + to_string(a_sensor) + ": " + e.what();
@@ -125,8 +139,10 @@ vector<series> data_source::fetch(const vector<int>& a_sensor_list, double a_fro
 
 
 
-dripline_pgsql::dripline_pgsql(string a_uri, name_chain a_basename, const string& a_input_delimiters, const string& a_output_delimiter)
-: f_db_uri(a_uri), f_basename(a_basename.get_chain()), f_input_delimiters(a_input_delimiters), f_output_delimiter(a_output_delimiter)
+dripline_pgsql::dripline_pgsql(string a_uri, name_chain a_basename, const string& a_input_delimiters,
+                               const string& a_output_delimiter, string a_table_name)
+: f_db_uri(a_uri), f_table_name(std::move(a_table_name)), f_basename(a_basename.get_chain()),
+  f_input_delimiters(a_input_delimiters), f_output_delimiter(a_output_delimiter)
 {
     auto& t_logger = error_logger::instance();
     f_pgsql.set_db(f_db_uri);
@@ -143,7 +159,7 @@ dripline_pgsql::dripline_pgsql(string a_uri, name_chain a_basename, const string
     }
 
     f_sensorname_column = ""; {
-        vector<string> t_fields = f_pgsql.get_column_list("numeric_data");
+        vector<string> t_fields = f_pgsql.get_column_list(f_table_name);
         for (auto& f: t_fields) {
             if ((f == "endpoint_name") || (f == "sensor_name")) {
                 f_sensorname_column = f;
@@ -170,7 +186,7 @@ vector<string> dripline_pgsql::get_data_names()
         
     hINFO("getting Dripline end-point names...");
     string t_sql = "select distinct " + f_sensorname_column;
-    t_sql += (f_has_idmap ? " from endpoint_id_map" : " from numeric_data");
+    t_sql += (f_has_idmap ? " from endpoint_id_map" : " from " + f_table_name);
     auto t_handler = [&](int a_row, int a_col, const char* a_value) {
         f_data_names.emplace_back(a_value);
     };
@@ -233,7 +249,7 @@ vector<series> dripline_pgsql::fetch(const vector<int>& a_sensor_list, double a_
 
     map<string, map<string, vector<unsigned>>> t_column_index_table;
     map<string, set<string>> t_column_target_sets;
-    vector<string> t_valid_columns = f_pgsql.get_column_list("numeric_data");
+    vector<string> t_valid_columns = f_pgsql.get_column_list(f_table_name);
     // --verbose, in that case you can return, invalid default data column
     // better to have a nan output rather than a crash 
 
@@ -336,7 +352,7 @@ void dripline_pgsql::fetch_column(vector<series>& a_series_list, const map<strin
             + "SELECT"
             + "  timestamp, " + tag + ", " + field + " "
             + "FROM"
-            + "  numeric_data "
+            + "  " + f_table_name + " "
             + "WHERE "
             + "  " + tag + " IN (" + tag_values + ") "
             + "  AND timestamp>='" + date_from + "' AND timestamp<'" + date_to + "'"
@@ -350,7 +366,7 @@ void dripline_pgsql::fetch_column(vector<series>& a_series_list, const map<strin
                     + "  " + tag + ", "
                     + "  " + time_selector + "(timestamp) AS picked_timestamp "
                     + "FROM "
-                    + "  numeric_data "
+                    + "  " + f_table_name + " "
                     + "WHERE "
                     + "  timestamp>='" + date_from + "' AND timestamp<'" + date_to + "' "
                     + "  AND " + tag + " in (" + tag_values + ") "
@@ -380,7 +396,7 @@ void dripline_pgsql::fetch_column(vector<series>& a_series_list, const map<strin
                     + "  " + tag + ", "
                     + "  " + value_aggregator + "(" + field + ") AS " + field + " "
                     + "FROM"
-                    + "  numeric_data "
+                    + "  " + f_table_name + " "
                     + "WHERE"
                     + "  timestamp>='" + date_from + "' AND timestamp<'" + date_to + "' "
                     + "  and " + tag + " in (" + tag_values + ") "
@@ -417,7 +433,7 @@ void dripline_pgsql::fetch_column(vector<series>& a_series_list, const map<strin
             + "SELECT"
             + "  extract(epoch from timestamp), " + tag + ", " + field + " "
             + "FROM"
-            + "  numeric_data "
+            + "  " + f_table_name + " "
             + "WHERE "
             + "  " + tag + " IN (" + tag_values + ") "
             + "  AND timestamp>='" + date_from + "' AND timestamp<'" + date_to + "'"

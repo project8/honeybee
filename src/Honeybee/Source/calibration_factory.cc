@@ -43,9 +43,6 @@ shared_ptr<calibration> calibration_factory::create_calibration(
                 throw runtime_error("Parser is not available");
             }
             
-            hINFO("Creating inline calibration for " << a_sensor.get_name().join(".")
-                      << ": \"" << it->second << "\"");
-            
             return make_shared<kebap_calibration>(
                 a_sensor,
                 a_sensor_table,
@@ -62,8 +59,6 @@ shared_ptr<calibration> calibration_factory::create_calibration(
             if (!f_accessor) {
                 throw runtime_error("DB calibration requested but no accessor provided");
             }
-            
-            hINFO("Creating DB calibration for " << it->second);
             
             return make_shared<db_calibration>(
                 a_sensor,

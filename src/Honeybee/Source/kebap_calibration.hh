@@ -26,8 +26,13 @@ namespace honeybee {
         
         double operator()(double x) override;
         string get_error_context() const override;
+
+      protected:
+        void prepare_expression(const string& a_lambda);
         
       private:
+        kebap::KPParser* f_parser;
+        const sensor_table* f_sensor_table;
         string f_ktf_path;
         int f_line_number;
         string f_expression_text;

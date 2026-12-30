@@ -41,6 +41,7 @@ namespace honeybee {
         virtual void fetch_single(series& a_series, int a_sensor, double a_from, double a_to, double a_resampling_interval, const std::string& a_reducer, const std::string& value_column) = 0;
       protected:
         int find_input(int);
+        void prepare_calibrations(double query_from, double query_to);
         void apply_calibration(int a_sensor, series& a_series);
       protected:
         map<int, shared_ptr<calibration>> f_calibration_table;
@@ -58,7 +59,8 @@ namespace honeybee {
     
     class dripline_pgsql: public data_source {
       public:
-        dripline_pgsql(string a_uri, name_chain a_basename, const string& a_input_delimiters, const string& a_output_delimiters);
+        dripline_pgsql(string a_uri, name_chain a_basename, const string& a_input_delimiters,
+                 const string& a_output_delimiters, string a_table_name);
         vector<string> get_data_names() override;
       protected:
         void bind_inputs(sensor_table& a_sensor_table) override;
@@ -67,6 +69,7 @@ namespace honeybee {
       protected:
         void fetch_column(vector<series>& a_series_list, const map<string, vector<unsigned>>& a_endpoint_index_table, const string& a_targets, const string& a_column, double a_from, double a_to, double a_resampling_interval, const std::string& a_reducer);
         string f_db_uri;
+        string f_table_name;
         vector<string> f_basename;
         string f_input_delimiters, f_output_delimiter;
       protected:

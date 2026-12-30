@@ -129,7 +129,8 @@ void honeybee_app::construct()
 
     shared_ptr<calibration_accessor> t_calibration_accessor;
     if (! t_calibration_uri.empty()) {
-        t_calibration_accessor = make_shared<psql_calibration_accessor>(t_calibration_uri);
+        t_calibration_accessor = make_shared<psql_calibration_accessor>(
+            t_system_config.calibration_uri(), t_system_config.get_cal_source_table_name());
     }
 
     auto t_calibration_factory = make_shared<calibration_factory>(
@@ -144,7 +145,7 @@ void honeybee_app::construct()
         hINFO(f_sensor_table->find_like({{}}).size() << " sensors defined");
     }
 
-    if (t_config["data_source"]["dripline_psql"]["uri"].IsVoid()) {
+    if (t_system_config.data_source_uri().empty()) {
         hINFO("No data source defined");
     }
 
@@ -174,15 +175,16 @@ void honeybee_app::construct()
         }
     }
         
-    string t_db_uri = t_config["data_source"]["dripline_psql"]["uri"];
-    string t_basename = t_config["data_source"]["dripline_psql"]["basename"];
+    string t_db_uri = t_system_config.data_source_uri();
+    string t_basename = t_system_config.data_source_basename();
     if (t_db_uri.empty()) {
         hERROR("No Dripline Datasource found");
     }
     else {
         hINFO("Dripline Datasource: " << t_db_uri);
         f_data_source = make_shared<dripline_pgsql>(
-            t_db_uri, name_chain{t_basename, f_input_delimiters}, f_input_delimiters, f_output_delimiter
+            t_db_uri, name_chain{t_basename, f_input_delimiters}, f_input_delimiters,
+            f_output_delimiter, t_system_config.get_data_source_table_name()
         );
     }
     
@@ -242,6 +244,9 @@ series_bundle honeybee_app::read(const vector<string>& a_sensor_list, double a_f
 
     hINFO("getting data ");
     hINFO("(" << datetime(a_from).as_string() << " to " << datetime(a_to).as_string() << ")...");
+    //Test: verify date range is passed to query 
+    hINFO("\n\n\n\n========== TEST: READ QUERY ==========");
+    hINFO("[Test][Read] Range " << a_from << " to " << a_to);
     datetime start = datetime::now();
     
     vector<series> t_series_list;
