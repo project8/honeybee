@@ -114,8 +114,6 @@ void honeybee_app::construct()
         t_config["data_source"]["dripline_psql"]["uri"] = f_dripline_db_uri;
     }
 
-    // accesor creation steps 
-    system_config t_system_config(t_config);
     string t_calibration_uri = f_calibration_uri;
     if (t_calibration_uri.empty()) {
         const char* t_env_uri = getenv("HONEYBEE_CALIBRATION_URI");
@@ -123,12 +121,13 @@ void honeybee_app::construct()
             t_calibration_uri = t_env_uri;
         }
     }
-    if (t_calibration_uri.empty()) {
-        t_calibration_uri = t_system_config.calibration_uri();
+    if (! t_calibration_uri.empty()) {
+        t_config["calibration_source"]["uri"] = t_calibration_uri;
     }
 
+    system_config t_system_config(t_config);
     shared_ptr<calibration_accessor> t_calibration_accessor;
-    if (! t_calibration_uri.empty()) {
+    if (! t_system_config.calibration_uri().empty()) {
         t_calibration_accessor = make_shared<psql_calibration_accessor>(
             t_system_config.calibration_uri(), t_system_config.get_cal_source_table_name());
     }
